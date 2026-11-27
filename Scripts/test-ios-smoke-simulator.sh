@@ -39,6 +39,7 @@ xcodebuild \
   -destination "platform=iOS Simulator,id=$simulator_id" \
   -derivedDataPath "$derived_data" \
   CODE_SIGNING_ALLOWED=NO \
+  "$@" \
   build
 
 app_path="$derived_data/Build/Products/Debug-iphonesimulator/AIReasoningSmoke.app"

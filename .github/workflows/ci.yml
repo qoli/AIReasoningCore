@@ -19,4 +19,4 @@ jobs:
           swift --version
       - run: swift test --force-resolved-versions
       - run: swift format lint --recursive Sources Tests Smoke/AIReasoningSmoke/AIReasoningSmoke Package.swift
-      - run: ./Scripts/test-ios-smoke-simulator.sh
+      - run: ./Scripts/test-ios-smoke-simulator.sh -skipMacroValidation -onlyUsePackageVersionsFromResolvedFile
