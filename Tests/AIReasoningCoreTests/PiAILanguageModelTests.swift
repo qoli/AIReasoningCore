@@ -140,26 +140,34 @@ final class PiAILanguageModelTests: XCTestCase {
   }
 
   func testStreamingProducesCumulativeSnapshots() async throws {
-    let runtime = FakeRuntime { request in
-      [
-        .responseStarted(metadata(for: request)),
-        .textDelta("Hel"),
-        .textDelta("lo"),
-        .responseSnapshot(
-          responseSnapshot(for: request, content: [.text("Hello")], finishReason: .stop)),
-        .completed(.stop),
-      ]
-    }
-    let session = LanguageModelSession(
-      model: PiAILanguageModel(runtime: runtime, providerID: "test", modelID: "model")
-    )
-    var values: [String] = []
+    for tokenCount in [0, 1] {
+      let runtime = FakeRuntime { request in
+        [
+          .responseStarted(metadata(for: request)),
+          .textDelta("Hel"),
+          .textDelta("lo"),
+          .responseSnapshot(
+            responseSnapshot(
+              for: request, content: [.text("Hello")], finishReason: .stop,
+              usage: providerUsage(input: tokenCount, output: tokenCount))),
+          .completed(.stop),
+        ]
+      }
+      let session = LanguageModelSession(
+        model: PiAILanguageModel(runtime: runtime, providerID: "test", modelID: "model")
+      )
+      var values: [String] = []
+      var finalUsage: LanguageModelSession.Usage?
 
-    for try await snapshot in session.streamResponse(to: "Hello") {
-      values.append(snapshot.content)
-    }
+      for try await snapshot in session.streamResponse(to: "Hello") {
+        values.append(snapshot.content)
+        finalUsage = snapshot.usage
+      }
 
-    XCTAssertEqual(values, ["Hel", "Hello"])
+      XCTAssertEqual(values, tokenCount == 0 ? ["Hel", "Hello"] : ["Hel", "Hello", "Hello"])
+      XCTAssertEqual(finalUsage?.input.totalTokenCount, tokenCount)
+      XCTAssertEqual(finalUsage?.output.totalTokenCount, tokenCount)
+    }
   }
 
   func testDisplayReasoningYieldsIndependentlyAndSurvivesBothResponseModes() async throws {

@@ -11,11 +11,16 @@ func runTextStreamingProbe() async throws -> String {
   }
   let session = probeSession(runtime: runtime)
   var snapshots: [String] = []
+  var finalUsage: LanguageModelSession.Usage?
   for try await snapshot in session.streamResponse(to: "Stream") {
     snapshots.append(snapshot.content)
+    finalUsage = snapshot.usage
   }
-  guard snapshots == ["stream", "stream complete"] else {
+  guard snapshots == ["stream", "stream complete", "stream complete"] else {
     throw SmokeFailure("unexpected text snapshots: \(snapshots)")
+  }
+  guard finalUsage?.input.totalTokenCount == 1, finalUsage?.output.totalTokenCount == 1 else {
+    throw SmokeFailure("terminal text snapshot did not include provider usage")
   }
   return "ProviderRuntime → PiAILanguageModel → LanguageModelSession"
 }

@@ -29,6 +29,15 @@
       }
     },
     {
+      "identity" : "pi-ai-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/qoli/pi-ai-swift.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "16abf4eaf8232cd2a188a31c9154cb0ef5c2966b"
+      }
+    },
+    {
       "identity" : "swift-collections",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections.git",
