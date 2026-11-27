@@ -1,4 +1,4 @@
-#if canImport(FoundationModels)
+#if canImport(FoundationModels, _version: 2.0)
   import CoreImage
   import Foundation
   import FoundationModels
