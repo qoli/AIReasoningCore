@@ -396,7 +396,7 @@ private enum SessionOutputMapper {
         "provider returned invalid structured output: \(error)"
       )
     }
-    guard let partial = try? Content.PartiallyGenerated(raw) else { return nil }
+    guard let partial: Content.PartiallyGenerated = try? .init(raw) else { return nil }
     return .init(
       content: partial,
       rawContent: raw,
