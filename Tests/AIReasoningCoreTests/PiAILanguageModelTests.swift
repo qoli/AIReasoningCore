@@ -2214,7 +2214,7 @@ private actor AnthropicToolChoiceTransport: ProviderHTTPStreamingTransport {
 
   func stream(_ request: URLRequest) async throws -> ProviderHTTPStreamingResponse {
     body = request.httpBody
-    let wire =
+    let frames: [String] =
       [
         "event: message_start\n"
           + #"data: {"type":"message_start","message":{"id":"message-1","model":"model","usage":{"input_tokens":1,"output_tokens":0}}}"#,
@@ -2226,7 +2226,8 @@ private actor AnthropicToolChoiceTransport: ProviderHTTPStreamingTransport {
         "event: message_delta\n"
           + #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#,
         "event: message_stop\n" + #"data: {"type":"message_stop"}"#,
-      ].joined(separator: "\n\n") + "\n\n"
+      ]
+    let wire = frames.joined(separator: "\n\n") + "\n\n"
     return .init(
       statusCode: 200, headers: ["content-type": "text/event-stream"],
       body: AsyncThrowingStream {
