@@ -63,6 +63,81 @@ final class PiAILanguageModelTests: XCTestCase {
     }
   }
 
+  func testEmptyResponsesCarryDiagnosticsInBothSessionModesAndValidationBoundary() async throws {
+    for reason in [ProviderFinishReason.stop, .length] {
+      for reasoning in ["", "unfinished plan"] {
+        for validated in [false, true] {
+          for streaming in [false, true] {
+            let base = FakeRuntime { request in
+              var events: [ProviderEvent] = [.responseStarted(metadata(for: request))]
+              let content: [ProviderAssistantContent] =
+                reasoning.isEmpty
+                ? [] : [.reasoning(.init(text: reasoning, signature: nil, providerMetadata: [:]))]
+              if !reasoning.isEmpty { events.append(.reasoningDelta(reasoning)) }
+              events += [
+                .responseSnapshot(
+                  responseSnapshot(
+                    for: request, content: content, finishReason: reason,
+                    usage: providerUsage(input: 12, output: 16, reasoning: 16))),
+                .completed(reason),
+              ]
+              return events
+            }
+            let runtime: any ProviderRuntime =
+              validated
+              ? PiAIResponseValidationRuntime(base: base) : base
+            let session = LanguageModelSession(
+              model: PiAILanguageModel(runtime: runtime, providerID: "test", modelID: "model"))
+            do {
+              _ =
+                try await streaming
+                ? session.streamResponse(to: "Answer").collect() : session.respond(to: "Answer")
+              XCTFail("Expected a typed empty response failure")
+            } catch let error as PiAIEmptyResponseError {
+              XCTAssertEqual(error.finishReason, reason)
+              XCTAssertEqual(error.outputTokens, 16)
+              XCTAssertEqual(error.reasoningTokens, 16)
+              XCTAssertEqual(error.reasoningCharacters, reasoning.count)
+              XCTAssertEqual(error.errorDescription, "provider returned no content")
+            }
+            XCTAssertEqual(session.transcript.count, 1)
+          }
+        }
+      }
+    }
+  }
+
+  func testValidationBoundaryKeepsMalformedEmptyResponsesDistinct() async throws {
+    for malformed in ["identity", "missing-snapshot", "finish-mismatch", "filter", "tool-calls"] {
+      let runtime = PiAIResponseValidationRuntime(
+        base: FakeRuntime { request in
+          let reason: ProviderFinishReason =
+            malformed == "filter"
+            ? .contentFilter
+            : (malformed == "tool-calls" ? .toolCalls : .stop)
+          var events: [ProviderEvent] = [.responseStarted(metadata(for: request))]
+          if malformed != "missing-snapshot" {
+            events.append(
+              .responseSnapshot(
+                responseSnapshot(
+                  for: request, content: [],
+                  finishReason: malformed == "finish-mismatch" ? .length : reason,
+                  modelID: malformed == "identity" ? "wrong-model" : nil)))
+          }
+          events.append(.completed(reason))
+          return events
+        })
+      let session = LanguageModelSession(
+        model: PiAILanguageModel(runtime: runtime, providerID: "test", modelID: "model"))
+      do {
+        _ = try await session.respond(to: "Answer")
+        XCTFail("Expected terminal validation failure: \(malformed)")
+      } catch let error as AIReasoningCoreError {
+        XCTAssertEqual(error.code, .invalidProviderResponse)
+      }
+    }
+  }
+
   func testOrderedToolSchemaMaterializesRootWithoutReorderingProperties() throws {
     let schema = try PiAIProviderRuntime.JSONValue(
       jsonData: Data(

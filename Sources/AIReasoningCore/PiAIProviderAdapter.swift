@@ -277,8 +277,9 @@ struct PiAIProviderAdapter: Sendable {
     continuation.messages.append(contentsOf: try outputs.map(PiAIProviderMapper.toolResult))
   }
 
-  private func collect(
+  func collect(
     _ stream: AsyncThrowingStream<ProviderEvent, any Error>,
+    onEvent: (@Sendable (ProviderEvent) -> Void)? = nil,
     onUpdate: ((PiAIProviderRoundUpdate) async throws -> Void)?
   ) async throws -> PiAIProviderRound {
     var text = ""
@@ -294,9 +295,11 @@ struct PiAIProviderAdapter: Sendable {
     var reportedUsage = ProviderUsageAccumulator()
     var finishReason: ProviderFinishReason?
     var terminalSnapshot: ProviderResponseSnapshot?
+    var receivedAsset = false
 
     for try await event in stream {
       try Task.checkCancellation()
+      onEvent?(event)
       guard !completed else {
         throw AIReasoningCoreError(
           .invalidProviderResponse,
@@ -426,6 +429,7 @@ struct PiAIProviderAdapter: Sendable {
         }
         content[index] = .toolCall(call)
       case .asset(let asset):
+        receivedAsset = true
         try await onAsset(asset)
       case .reasoningDelta(let delta):
         guard !usesIndexedBlocks else { continue }
@@ -520,9 +524,6 @@ struct PiAIProviderAdapter: Sendable {
       if case .toolCall(let call) = item { return call }
       return nil
     }
-    guard !text.isEmpty || !calls.isEmpty else {
-      throw AIReasoningCoreError(.invalidProviderResponse, "provider returned no content")
-    }
     if calls.isEmpty, finishReason == .toolCalls {
       throw AIReasoningCoreError(
         .invalidProviderResponse,
@@ -547,6 +548,12 @@ struct PiAIProviderAdapter: Sendable {
       text: text,
       toolCalls: calls
     )
+    guard !text.isEmpty || !calls.isEmpty else {
+      if receivedAsset {
+        throw AIReasoningCoreError(.invalidProviderResponse, "provider returned no content")
+      }
+      throw PiAIEmptyResponseError(snapshot: terminalSnapshot)
+    }
 
     let assistantMessage = calls.isEmpty ? nil : try terminalSnapshot.replayAssistantMessage()
     let terminalContent: [ProviderAssistantContent] = terminalSnapshot.content.compactMap {
