@@ -5,6 +5,7 @@ public struct AIReasoningCoreError: Error, Sendable, Equatable, LocalizedError {
     case invalidTranscript
     case invalidProviderResponse
     case invalidStructuredOutput
+    case toolCallTruncated
     case unknownTool
     case toolIterationLimitExceeded
     case unhandledProviderAsset

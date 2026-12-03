@@ -138,6 +138,51 @@
       }
     }
 
+    func testNativeLengthTruncatedToolCallsFailWithoutExecutingTools() async throws {
+      for streaming in [false, true] {
+        let call = ProviderToolCall(
+          id: "truncated-call", name: "echo", arguments: .object(["value": .string("unfinished")]))
+        let runtime = FoundationFixtureRuntime { request in
+          [
+            .responseStarted(
+              .init(
+                responseID: "truncated", providerID: request.providerID,
+                modelID: request.modelID, providerMetadata: [:])),
+            .toolCallStarted(id: call.id, name: call.name),
+            .toolInputDelta(id: call.id, delta: #"{"value":"unfinished"#), .toolCallCompleted(call),
+            .responseSnapshot(
+              .init(
+                responseID: "truncated", providerID: request.providerID, protocolID: "test",
+                modelID: request.modelID, responseModelID: nil, content: [.toolCall(call)],
+                usage: nil, finishReason: .length, rawFinishReason: "length",
+                timestampMilliseconds: 1)),
+            .completed(.length),
+          ]
+        }
+        let session = FoundationModels.LanguageModelSession(
+          model: PiAILanguageModel(
+            runtime: runtime, providerID: "test", modelID: "model",
+            capabilities: capabilities),
+          tools: [
+            FixtureEchoTool { _ in
+              XCTFail("Truncated tool calls must not execute")
+              return "unexpected"
+            }
+          ], transcript: .init())
+        do {
+          _ =
+            try await streaming
+            ? session.streamResponse(to: "Use a Tool").collect() : session.respond(to: "Use a Tool")
+          XCTFail("Expected an explicit tool-call truncation failure")
+        } catch {
+          XCTAssertTrue(error.localizedDescription.contains("output token limit"))
+          XCTAssertTrue(error.localizedDescription.contains("finish_reason: length"))
+        }
+        XCTAssertFalse(
+          session.transcript.contains { if case .toolOutput = $0 { true } else { false } })
+      }
+    }
+
     func testCanonicalSessionExecutesImageToolAndPersistsProviderContinuation() async throws {
       let runtime = FoundationFixtureRuntime { request in
         if case .toolResult(let result) = request.messages.last {

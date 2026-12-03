@@ -514,15 +514,21 @@ struct PiAIProviderAdapter: Sendable {
         "provider stream ended without a completed event"
       )
     }
+    let calls = content.compactMap { item -> ProviderToolCall? in
+      if case .toolCall(let call) = item { return call }
+      return nil
+    }
+    if !calls.isEmpty, finishReason == .length {
+      throw AIReasoningCoreError(
+        .toolCallTruncated,
+        "The response reached its output token limit (finish_reason: length) while generating tool calls. These tool calls were not executed."
+      )
+    }
     guard openCalls.isEmpty else {
       throw AIReasoningCoreError(
         .invalidProviderResponse,
         "provider stream ended with incomplete tool calls"
       )
-    }
-    let calls = content.compactMap { item -> ProviderToolCall? in
-      if case .toolCall(let call) = item { return call }
-      return nil
     }
     if calls.isEmpty, finishReason == .toolCalls {
       throw AIReasoningCoreError(

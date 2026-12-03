@@ -63,6 +63,46 @@ final class PiAILanguageModelTests: XCTestCase {
     }
   }
 
+  func testLengthTruncatedToolCallsFailExplicitlyInBothSessionModes() async throws {
+    for streaming in [false, true] {
+      for completedCall in [false, true] {
+        let call = ProviderToolCall(
+          id: "truncated-call", name: "echo", arguments: .object(["value": .string("unfinished")]))
+        let runtime = FakeRuntime { request in
+          var events: [ProviderEvent] = [
+            .responseStarted(metadata(for: request)),
+            .toolCallStarted(id: call.id, name: call.name),
+            .toolInputDelta(id: call.id, delta: #"{"value":"unfinished"#),
+          ]
+          if completedCall { events.append(.toolCallCompleted(call)) }
+          events += [
+            .responseSnapshot(
+              responseSnapshot(for: request, content: [.toolCall(call)], finishReason: .length)),
+            .completed(.length),
+          ]
+          return events
+        }
+        let session = LanguageModelSession(
+          model: PiAILanguageModel(runtime: runtime, providerID: "test", modelID: "model"),
+          tools: [EchoTool(onCall: { XCTFail("Truncated tool calls must not execute") })])
+        do {
+          _ =
+            try await streaming
+            ? session.streamResponse(to: "Use a Tool").collect() : session.respond(to: "Use a Tool")
+          XCTFail("Expected an explicit tool-call truncation failure")
+        } catch let error as AIReasoningCoreError {
+          XCTAssertEqual(error.code, .toolCallTruncated)
+          XCTAssertEqual(
+            error.errorDescription,
+            "The response reached its output token limit (finish_reason: length) while generating tool calls. These tool calls were not executed."
+          )
+        }
+        XCTAssertFalse(
+          session.transcript.contains { if case .toolOutput = $0 { true } else { false } })
+      }
+    }
+  }
+
   func testEmptyResponsesCarryDiagnosticsInBothSessionModesAndValidationBoundary() async throws {
     for reason in [ProviderFinishReason.stop, .length] {
       for reasoning in ["", "unfinished plan"] {
@@ -2069,9 +2109,11 @@ private struct EchoTool: Tool {
 
   let name = "echo"
   let description = "Echo a value"
+  var onCall: @Sendable () -> Void = {}
 
   func call(arguments: Arguments) async throws -> String {
-    arguments.value
+    onCall()
+    return arguments.value
   }
 }
 
